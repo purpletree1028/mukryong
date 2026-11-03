@@ -246,6 +246,7 @@ p{margin:0}
 .opt .ko{font-family:var(--f-display);font-size:22px}
 .opt.right{background:var(--leaf-soft);border-color:var(--leaf);animation:pop .35s}
 .opt.wrong{background:var(--coral-soft);border-color:var(--coral);animation:shake .4s}
+.opt.was{animation:none}
 .opt.dim{opacity:.5}
 .opt:disabled{cursor:default}
 .fb{display:flex;flex-direction:column;gap:2px;align-items:center;text-align:center;padding:10px;border-radius:14px}
@@ -759,6 +760,7 @@ function srsAdd(p,key){if(!p.srs[key])p.srs[key]={b:1,due:addDays(today(),1)};}
 function srsAnswer(p,key,ok){const e=p.srs[key];
   if(!ok){p.wrong[key]=(p.wrong[key]||0)+1;if(e){e.b=1;e.due=addDays(today(),1);}return;}
   if(!e)return;if(e.b>=5){e.b=6;e.due=null;}else{e.b++;e.due=addDays(today(),IV[e.b]);}}
+function srsRetry(p,key){p.wrong[key]=(p.wrong[key]||0)+1;const e=p.srs[key];if(e)e.due=addDays(today(),1);}
 function dueKeys(p){const t=today();return Object.entries(p.srs).filter(([k,e])=>e.b<6&&e.due&&e.due<=t).sort((a,b)=>a[1].b-b[1].b||a[1].due.localeCompare(b[1].due)).map(x=>x[0]);}
 function checkBadges(p,silent){const got=[];BADGES.forEach(b=>{if(!p.badges[b.id]&&b.f(p)){p.badges[b.id]=today();got.push(b);}});if(got.length&&!silent)got.forEach((b,i)=>setTimeout(()=>toast(b.i+' 새 배지: '+b.n),i*600));return got;}
 const itemKey=it=>it.t==='h'?'h:'+it.c:'w:'+it.w;
@@ -807,12 +809,19 @@ function makeQ(item,kind){
   return{...base,prompt:`<div class="qear">👂</div><div class="qsub">잘 듣고 알맞은 낱말을 골라요</div>${CAN_SAY?'':`<div class="qmid">${o.r}</div>`}`,say:o.r,autoSay:true,opts:wopts,afterSay:null};
 }
 function randKind(it){const k=it.t==='h'?['h2m','m2h','pic']:['w2m','m2w','sent'];if(CAN_SAY)k.push('listen');return pick(k);}
-function setQ(q,ctx){S.q=q;S.qa=null;S.qctx=ctx;if(q.autoSay)setTimeout(()=>speak(q.say),400);}
-function quizHTML(){const q=S.q,a=S.qa,ok=a!=null&&q.opts[a].ok;
+function setQ(q,ctx){S.q=q;S.qa=null;S.qmiss=null;S.qhint='';S.qctx=ctx;if(q.autoSay)setTimeout(()=>speak(q.say),400);}
+// 두 번째 기회의 힌트: 정답 글자를 그대로 보여 주지 않음
+function quizHint(q){const it=q.item;
+  if(it.t==='h'){const h=HM[it.c],o=h.o.split(h.c).join('이 글자');return q.kind==='h2m'?o:o+` 모두 ${h.s}획이에요.`;}
+  const o=WM[it.w]||INFW.find(x=>x.w===it.w);if(q.kind==='w2m')return '글자 풀이: '+brk(o.w);
+  const others=q.opts.filter(x=>!x.ok).map(x=>x.html).join(''),cs=[...o.w].filter(c=>hs(c)),c=cs.find(ch=>!others.includes(ch))||cs[0];
+  return c?`이 낱말에는 '${hs(c)}' 글자가 들어 있어요.`:`이 낱말은 ${[...o.w].length}글자예요.`;}
+function quizHTML(){const q=S.q,a=S.qa,ok=a!=null&&q.opts[a].ok,miss=S.qmiss;
   return `<div class="quiz card">${turnHTML()}<div class="qprompt">${q.prompt}</div>
   ${q.say?`<button class="say" style="align-self:center" data-act="say" data-t="${esc(q.say)}">🔊 다시 듣기</button>`:''}
-  <div class="opts">${q.opts.map((o,i)=>{let c='';if(a!=null)c=o.ok?'right':(i===a?'wrong':'dim');return `<button class="opt ${c}" data-act="qans" data-i="${i}" ${a!=null?'disabled':''}>${o.html}${o.sub&&a!=null?`<small>${o.sub}</small>`:''}</button>`;}).join('')}</div>
-  ${a!=null?`<div class="fb ${ok?'good':'soft'}"><b class="disp">${ok?pick(PRAISE):'괜찮아요, 이제 알았으니 됐어요!'}</b>${ok?'':`<span>정답은 <b>${q.answerText}</b></span>`}${q.explain?`<small>${q.explain}</small>`:''}</div>
+  <div class="opts">${q.opts.map((o,i)=>{let c='';if(a!=null)c=o.ok?'right':(i===a?'wrong':(i===miss?'wrong was':'dim'));else if(i===miss)c='wrong';return `<button class="opt ${c}" data-act="qans" data-i="${i}" ${a!=null||i===miss?'disabled':''}>${o.html}${o.sub&&a!=null?`<small>${o.sub}</small>`:''}</button>`;}).join('')}</div>
+  ${a==null&&miss!=null?`<div class="fb soft"><b class="disp">아까워요! 한 번 더 골라 봐요</b><span>💡 ${S.qhint}</span></div>`:''}
+  ${a!=null?`<div class="fb ${ok?'good':'soft'}"><b class="disp">${ok?(miss!=null?'두 번째에 찾았어요! 내일 한 번 더 만나요':pick(PRAISE)):'괜찮아요, 이제 알았으니 됐어요!'}</b>${ok?'':`<span>정답은 <b>${q.answerText}</b></span>`}${q.explain?`<small>${q.explain}</small>`:''}</div>
   <button class="btn big" data-act="qnext">다음 →</button>`:''}</div>`;}
 function turnHTML(){const p=cur();if(!p||!p.together)return '';return `<div class="turn">${S.turn%2?'🧑 어른 차례':'🧒 '+esc(p.name)+' 차례'}</div>`;}
 
@@ -956,7 +965,7 @@ function startGame(id,fromAdv){const p=cur();const pool=fromAdv?poolFrom(p,S.adv
   if(id==='memory'){const hz=shuffle(pool.filter(i=>i.t==='h')),ws=shuffle(pool.filter(i=>i.t==='w'));let chosen=[...hz.slice(0,3),...ws.slice(0,3)];
     if(chosen.length<6)chosen=chosen.concat(shuffle(pool.filter(i=>!chosen.includes(i))).slice(0,6-chosen.length));
     const cards=[];chosen.forEach((it,i)=>{cards.push({pair:i,k:'h',html:itemLabel(it),label:itemLabel(it),say:itemSay(it)});cards.push({pair:i,k:'k',html:it.t==='h'?hs(it.c):WM[it.w].r,label:it.t==='h'?hs(it.c):WM[it.w].r,say:itemSay(it)});});
-    g.cards=shuffle(cards);g.open=[];g.moves=0;g.matched=0;g.pairs=chosen.length;g.lock=false;}
+    g.cards=shuffle(cards);g.open=[];g.moves=0;g.matched=0;g.pairs=chosen.length;g.lock=true;g.peek=true;g.peekN=MEM_PEEK;setTimeout(()=>memPeek(g),400);}
   else if(id==='bingo'){let cells=shuffle(pool.filter(i=>i.t==='w')).slice(0,6);cells=cells.concat(shuffle(pool.filter(i=>i.t==='h')).slice(0,9-cells.length));
     if(cells.length<9)cells=cells.concat(shuffle(pool.filter(i=>!cells.includes(i))).slice(0,9-cells.length));
     g.cells=shuffle(cells);g.st=g.cells.map(()=>false);g.order=shuffle(g.cells.map((_,i)=>i));g.ci=0;g.showText=!CAN_SAY;g.lines=0;g.total=g.cells.length;setTimeout(()=>bingoSay(),500);}
@@ -980,8 +989,8 @@ V.game=()=>{const g=S.g,meta=GAMES.find(x=>x.id===g.type)||INFER_GAME;let body='
     const detail=g.type==='memory'?`${g.moves}번 뒤집어서 짝을 모두 찾았어요.`:g.type==='board'?`문제 ${g.total}개 가운데 ${g.correct}개를 맞히고 둥지에 도착했어요!`:`${g.total}개 가운데 ${g.correct}개를 맞혔어요.`;
     body=`<div class="card result"><div class="stars">${'⭐'.repeat(stars)}${'☆'.repeat(3-stars)}</div><h2 style="font-size:26px">${pick(['참 잘했어요!','멋지게 해냈어요!','한자 박사가 되어 가요!'])}</h2><p>${detail}</p><p class="xp">+${g.xp}점</p>${g.total&&g.correct<g.total?'<p class="muted" style="font-size:14px">틀린 글자는 복습 상자에 넣어 두었어요. 다음에 다시 만나요!</p>':''}</div>
     ${g.fromAdv?`<button class="btn big" data-act="afterGame">마무리하러 가기 →</button><button class="btn ghost" data-act="advGames">다른 게임도 할래요</button>`:`<button class="btn big" data-act="startGame" data-id="${g.type}">한 판 더!</button><button class="btn ghost" data-act="toGames">다른 게임 고르기</button>`}`;}
-  else if(g.type==='memory'){body=`${turnHTML()}<p class="muted">한자와 뜻·소리가 짝꿍이에요. 같은 짝을 찾아 뒤집어요!</p>
-    <div class="mgrid">${g.cards.map((c,i)=>`<button class="mcard" data-act="mflip" data-i="${i}" aria-label="카드 ${i+1}"><span class="back" aria-hidden="true">🐲</span><span class="front ${c.k}">${c.html}</span></button>`).join('')}</div>
+  else if(g.type==='memory'){body=`${turnHTML()}<p class="muted" id="mpeek">${g.peek?memPeekText(g):'한자와 뜻·소리가 짝꿍이에요. 같은 짝을 찾아 뒤집어요!'}</p>
+    <div class="mgrid">${g.cards.map((c,i)=>`<button class="mcard ${g.peekOn||c.up?'up':''} ${c.done?'done':''}" data-act="mflip" data-i="${i}" aria-label="카드 ${i+1}"><span class="back" aria-hidden="true">🐲</span><span class="front ${c.k}">${c.html}</span></button>`).join('')}</div>
     <p class="muted" style="text-align:center">뒤집은 횟수 <b id="mmoves">${g.moves}</b></p>`;}
   else if(g.type==='bingo'){const t=g.cells[g.order[g.ci]];
     body=`${turnHTML()}<div class="card callcard"><button class="say big" data-act="bsay" aria-label="다시 듣기">🔊</button><div><b class="disp" style="font-size:20px">잘 듣고 빙고판에서 찾아요 (${g.ci+1}/9)</b><br>${g.showText?`<span class="calltext">"${itemSay(t)}"</span>`:`<button class="link" data-act="bshow">글자로 보기</button>`}</div></div>
@@ -1128,10 +1137,13 @@ A.startAdv=()=>{const p=cur(),due=dueKeys(p).slice(0,8),warm=warmKeys(p,due,4-du
   if(S.adv.phase==='review')setQ(reviewQ(rev[0]),ctxRev());
   go('adv');
   if(S.adv.phase==='learn')setTimeout(()=>speak(hs(S.adv.newC[0])),1500);};
-function reviewQ(k){const it=keyItem(k);const ks=it.t==='h'?['h2m','m2h']:['w2m','m2w','sent'];if(CAN_SAY)ks.push('listen');return makeQ(it,pick(ks));}
-function ctxRev(){return{onAnswer(ok){const p=cur(),ad=S.adv,k=ad.rev[ad.ri];
+function reviewQ(k){const it=keyItem(k);const ks=it.t==='h'?['h2m','m2h']:['w2m','m2w','sent'];if(CAN_SAY)ks.push('listen');const kind=pick(ks);return{...makeQ(it,kind),item:it,kind};}
+function ctxRev(){return{twoTries:true,onAnswer(ok,retried){const p=cur(),ad=S.adv,k=ad.rev[ad.ri];
+    // 두 번째에 맞히면 상자는 그대로 두고 내일 다시 만남 (정답 수·배지에는 첫 번째에 맞힌 것만 셈)
+    if(ok&&retried)srsRetry(p,k);
     // 미리 하는 복습은 맞혀도 상자를 올리지 않음(간격 유지), 틀리면 1번 상자로
-    if(!(ad.warm||[]).includes(k)||!ok)srsAnswer(p,k,ok);L(p).rev++;if(ok){ad.revOk++;p.revOk=(p.revOk||0)+1;p.xp+=2;ad.xp+=2;}save();},
+    else if(!(ad.warm||[]).includes(k)||!ok)srsAnswer(p,k,ok);
+    L(p).rev++;if(ok){const x=retried?1:2;if(!retried){ad.revOk++;p.revOk=(p.revOk||0)+1;}p.xp+=x;ad.xp+=x;}save();},
   onNext(){const ad=S.adv;ad.ri++;S.turn++;if(ad.ri<ad.rev.length)setQ(reviewQ(ad.rev[ad.ri]),ctxRev());else{ad.phase=ad.newC.length?'learn':'game';if(ad.phase==='learn')setTimeout(()=>speak(hs(ad.newC[0])),1500);}render();window.scrollTo(0,0);}};}
 function commitLearn(){const p=cur(),ad=S.adv,h=HM[ad.newC[ad.hi]],shown=h.words.slice(0,S.more?99:nWords(p));
   if(!p.learned[h.c]){p.learned[h.c]=today();srsAdd(p,'h:'+h.c);p.xp+=10;ad.xp+=10;L(p).newH++;ad.learned.push(h.c);}
@@ -1164,7 +1176,10 @@ A.wtap=d=>{const w=d.w,o=WM[w];if(!o)return;if(!S.wst)S.wst={};const st=S.wst[w]
 A.replayStroke=()=>{const el=document.getElementById('sorder');if(el)el.innerHTML=strokeSVG(S.adv.newC[S.adv.hi],true);};
 A.clearCv=()=>{clearTimeout(TR.badT);Object.assign(TR,{done:0,miss:0,paths:[],bad:null});traceDraw();traceMark();
   if(TR.c){traceMsg('처음부터 다시 써요. 노란 1번 동그라미에서 시작해요.');const b=document.getElementById('writeDone');if(b){b.disabled=true;b.textContent='✏️ 끝까지 쓰면 넘어갈 수 있어요';}}};
-A.qans=d=>{if(S.qa!=null)return;const i=+d.i,ok=S.q.opts[i].ok;S.qa=i;if(S.q.afterSay)speak(S.q.afterSay);else if(S.q.say&&!ok)speak(S.q.say);S.qctx.onAnswer(ok);render();};
+A.qans=d=>{if(S.qa!=null)return;const i=+d.i,ok=S.q.opts[i].ok;
+  // 복습은 기회가 두 번: 처음 틀리면 정답을 숨긴 채 힌트를 보여 줌
+  if(!ok&&S.qctx.twoTries&&S.qmiss==null){S.qmiss=i;S.qhint=quizHint(S.q);if(S.q.say)speak(S.q.say);render();return;}
+  S.qa=i;if(S.q.afterSay)speak(S.q.afterSay);else if(S.q.say&&!ok)speak(S.q.say);S.qctx.onAnswer(ok,S.qmiss!=null);render();};
 A.qnext=()=>S.qctx.onNext();
 A.startGame=d=>startGame(d.id,!!d.adv||!!(S.g&&S.g.fromAdv&&S.screen==='game'));
 A.advGames=()=>{S.adv.phase='game';go('adv');};
@@ -1196,6 +1211,15 @@ function finishAdv(){const p=cur(),ad=S.adv;
   ad.phase='finish';}
 
 /* 짝꿍 카드 */
+// 시작할 때 모든 카드를 앞면으로 잠깐 보여 준 뒤 다시 뒤집음. 보여 주는 동안에는 카드를 누를 수 없음
+const MEM_PEEK=6;
+function memPeekText(g){return `👀 카드를 잘 보고 기억해요! <b>${g.peekN}</b>초 뒤에 뒤집어요`;}
+function memPeek(g){if(S.g!==g||g.done)return;g.peekOn=true;document.querySelectorAll('.mcard').forEach(e=>e.classList.add('up'));
+  const tick=setInterval(()=>{if(S.g!==g||g.done){clearInterval(tick);return;}
+    g.peekN--;const m=document.getElementById('mpeek');
+    if(g.peekN>0){if(m)m.innerHTML=memPeekText(g);return;}
+    clearInterval(tick);g.peek=g.peekOn=false;document.querySelectorAll('.mcard').forEach(e=>e.classList.remove('up'));
+    if(m)m.textContent='이제 같은 짝을 찾아 뒤집어요!';setTimeout(()=>{if(S.g===g)g.lock=false;},400);},1000);}
 A.mflip=(d,el)=>{const g=S.g,i=+d.i,c=g.cards[i];if(g.lock||c.up||c.done)return;c.up=true;el.classList.add('up');speak(c.say);g.open.push(i);
   if(g.open.length===2){g.moves++;const m=document.getElementById('mmoves');if(m)m.textContent=g.moves;const [a,b]=g.open.map(j=>g.cards[j]);
     if(a.pair===b.pair){a.done=b.done=true;g.open.forEach(j=>{const e=document.querySelector(`.mcard[data-i="${j}"]`);if(e)e.classList.add('done');});g.open=[];g.matched++;g.correct++;g.total=g.pairs;S.turn++;
