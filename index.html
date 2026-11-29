@@ -1178,10 +1178,10 @@ function srsAnswer(p,key,ok){const e=p.srs[key];
   if(!ok){p.wrong[key]=(p.wrong[key]||0)+1;if(e){e.b=1;e.due=addDays(today(),1);}return;}
   if(!e)return;if(e.b>=5){e.b=6;e.due=null;}else{e.b++;e.due=addDays(today(),IV[e.b]);}}
 function srsRetry(p,key){p.wrong[key]=(p.wrong[key]||0)+1;const e=p.srs[key];if(e)e.due=addDays(today(),1);}
-// 다지기 날: 밀린 복습이 REST_DUE개(하루 8개씩 이틀 분) 이상이면 그날은 새 한자를 쉬고 복습과 게임만 함.
-// 모험을 시작할 때 정해서 log에 적어 두므로, 복습으로 개수가 줄어도 그날 안에는 바뀌지 않음
-const REST_DUE=16;
-function isRest(p){const l=p.log[today()];return !!(l&&l.rest)||dueKeys(p).length>=REST_DUE;}
+// 복습이 많이 밀려도 새 한자는 막지 않음. 밀린 복습이 BEHIND_DUE개 이상이면 홈에 "오늘은 복습만 하기" 버튼을 더 보여 줌.
+// 그 버튼으로 시작한 모험만 새 한자를 쉬고, 다음 모험에는 영향을 주지 않음 (예전에 저장된 log의 rest 표시는 쓰지 않음)
+const BEHIND_DUE=16;
+function isBehind(p){return dueKeys(p).length>=BEHIND_DUE;}
 function nextCourse(p){return(NEXT_COURSE[p.course]||[]).find(k=>!COURSES[k].locked&&!courseAll(p,k));}
 function dueKeys(p){const t=today();return Object.entries(p.srs).filter(([k,e])=>e.b<6&&e.due&&e.due<=t).sort((a,b)=>a[1].b-b[1].b||a[1].due.localeCompare(b[1].due)).map(x=>x[0]);}
 function checkBadges(p,silent){const got=[];BADGES.forEach(b=>{if(!p.badges[b.id]&&b.f(p)){p.badges[b.id]=today();got.push(b);}});if(got.length&&!silent)got.forEach((b,i)=>setTimeout(()=>toast(b.i+' 새 배지: '+b.n),i*600));return got;}
@@ -1300,15 +1300,16 @@ function homeLine(p,st){
   if(!nL(p))return '안녕! 오늘 첫 한자를 만나러 가 볼까?';
   return pick(['오늘은 어떤 한자를 만날까?','한자를 배우면 내가 쑥쑥 자라!','10분이면 충분해. 같이 가자!']);
 }
-V.home=()=>{const p=cur(),st=stageOf(p.xp),nx=STAGES[st+1],done=p.lastDone===today(),pr=courseProg(p,p.course),nn=nextNew(p,3),rest=nn.cs.length>0&&isRest(p),nc=nn.cs.length?null:nextCourse(p);
+V.home=()=>{const p=cur(),st=stageOf(p.xp),nx=STAGES[st+1],done=p.lastDone===today(),pr=courseProg(p,p.course),nn=nextNew(p,3),behind=nn.cs.length>0&&isBehind(p),nc=nn.cs.length?null:nextCourse(p);
   const pct=nx?Math.round((p.xp-STAGES[st].x)/(nx.x-STAGES[st].x)*100):100;
   return `<div class="wrap">
   <div class="topbar"><button class="chip" data-act="toProfiles" aria-label="프로필 바꾸기">${dragon(st,col(p),'tiny')} ${esc(p.name)} ▾</button>
     <div class="chips"><span class="chip" title="연속 학습일">🔥 ${p.streak}일</span><span class="chip" title="쉼표 나뭇잎: 하루 쉬어도 연속 기록을 지켜 줘요">🍃 ${p.leaves}</span></div></div>
   <section class="hero card"><div class="bubble">${homeLine(p,st)}</div>${dragon(st,col(p),'big')}
     <div class="stage"><b class="disp">${STAGES[st].n}</b>${nx?`<div class="xpbar"><i style="width:${pct}%"></i></div><small class="muted">${nx.n}까지 ${nx.x-p.xp}점</small>`:'<small class="muted">가장 높은 단계예요!</small>'}</div></section>
-  <button class="btn big ${done?'sun':''}" data-act="startAdv">${done?'✔ 오늘 모험 완료! 한 번 더 '+(rest?'다지기':'배우기'):'🌱 오늘의 모험 시작'}</button>
-  ${rest?`<div class="preview">🌿 오늘은 다지기 날이에요. 새 한자는 쉬고, 배운 것을 튼튼하게 만들어요</div>`:nn.cs.length?`<div class="preview">오늘 만날 한자 <span class="han">${nn.cs.map(()=>'?').join(' ')}</span> · ${nn.title}</div>`:`<div class="preview">이 코스의 한자를 모두 배웠어요! 복습으로 숲을 지켜요${nc?`<br>새 한자를 더 만나고 싶으면 '${COURSES[nc].name}' 코스를 골라 봐요`:''}</div>`}
+  <button class="btn big ${done?'sun':''}" data-act="startAdv">${done?'✔ 오늘 모험 완료! 한 번 더 배우기':'🌱 오늘의 모험 시작'}</button>
+  ${behind?`<button class="btn ghost" data-act="startAdv" data-mode="review">🌿 오늘은 복습만 하기</button>`:''}
+  ${nn.cs.length?`<div class="preview">오늘 만날 한자 <span class="han">${nn.cs.map(()=>'?').join(' ')}</span> · ${nn.title}</div>`:`<div class="preview">이 코스의 한자를 모두 배웠어요! 복습으로 숲을 지켜요${nc?`<br>새 한자를 더 만나고 싶으면 '${COURSES[nc].name}' 코스를 골라 봐요`:''}</div>`}
   <button class="coursebar card" data-act="openCourse"><span class="muted" style="font-size:14px">지금 코스 · 눌러서 바꾸기</span><b class="disp">${COURSES[p.course].name}</b><div class="pbar"><i style="width:${Math.round(pr.done/pr.total*100)}%"></i></div><div class="meta"><span>${pr.done}/${pr.total} 단원</span><span>배운 한자 ${nL(p)}자 · 낱말 ${nS(p)}개</span></div></button>
   <button class="toggle ${p.together?'on':''}" data-act="together" role="switch" aria-checked="${p.together}"><span>👨‍👩‍👧 어른과 함께 하기<small>게임에서 번갈아 차례를 알려 줘요</small></span><span class="knob"></span></button>
   <nav class="tiles">
@@ -1559,8 +1560,7 @@ A.gateGo=()=>{const g=S.gate,v=parseInt((document.getElementById('gate-in')||{})
 // 복습할 날이 된 것이 4개보다 적으면, 가장 최근에 배운 한자·낱말로 채워 "지난번 복습"을 함 (다음 단계로 넘어가기 전에 항상 복습)
 function warmKeys(p,skip,n){if(n<=0)return[];const dt=k=>(k[0]==='h'?p.learned[k.slice(2)]:p.seen[k.slice(2)])||'';
   return Object.keys(p.srs).filter(k=>!skip.includes(k)&&p.srs[k].b<6&&(k[0]==='h'||WM[k.slice(2)])).sort((a,b)=>dt(b).localeCompare(dt(a))||(a[0]==='h'?-1:1)-(b[0]==='h'?-1:1)).slice(0,n);}
-A.startAdv=()=>{const p=cur(),due=dueKeys(p).slice(0,8),warm=warmKeys(p,due,4-due.length),rev=due.concat(shuffle(warm)),all=nextNew(p,3),rest=all.cs.length>0&&isRest(p),nn=rest?{cs:[],title:''}:all;
-  if(rest){L(p).rest=1;save();}
+A.startAdv=d=>{const p=cur(),due=dueKeys(p).slice(0,8),warm=warmKeys(p,due,4-due.length),rev=due.concat(shuffle(warm)),all=nextNew(p,3),rest=!!(d&&d.mode==='review')&&all.cs.length>0,nn=rest?{cs:[],title:''}:all;
   S.adv={rest,phase:rev.length?'review':(nn.cs.length?'learn':'game'),rev,warm,ri:0,newC:nn.cs,title:nn.title,hi:0,page:0,sq:[],si:0,learned:[],xp:0,revOk:0,gamePlayed:false,startStage:stageOf(p.xp),endStage:stageOf(p.xp),applied:false};
   S.more=false;S.turn=0;S.wst={};
   if(S.adv.phase==='review')setQ(reviewQ(rev[0]),ctxRev());
